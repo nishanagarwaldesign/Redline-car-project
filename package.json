@@ -2,17 +2,30 @@
   "name": "redline",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/compress-model.mjs && astro build",
     "serve": "wrangler dev",
-    "deploy": "astro build && wrangler deploy",
-    "deploy:preview": "astro build && wrangler deploy --env preview"
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:preview": "npm run build && wrangler deploy --env preview",
+    "model": "node scripts/compress-model.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250109.0",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "^0.169.0",
     "astro": "^5.17.0",
+    "geist": "^1.10.0",
+    "meshoptimizer": "^0.22.0",
     "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "three": "^0.169.0"
   }
 }

@@ -1,0 +1,41 @@
+/*
+ * Both faces are self-hosted; the page makes no third-party request.
+ *
+ * Geist is the variable font, so 300..700 — including the 450, 550 and 650
+ * the layout uses — come from one 70 KB file. It swaps, with a fallback
+ * whose metrics are overridden to match Geist's, so the swap changes the
+ * letterforms and nothing else: no reflow, no shift in the facts strip.
+ *
+ * Michroma blocks rather than swaps. It is only used at display sizes and,
+ * more importantly, it is rasterised into the canvas texture for the word
+ * behind the car; swapping would bake the fallback's letterforms into that
+ * texture for the first few hundred milliseconds.
+ */
+
+@font-face {
+  font-family: Geist;
+  src: url('/fonts/geist-variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Metrics measured from Geist-Variable.ttf (upem 1000, ascent 1005,
+   descent 295, x-height 530) and divided through by the size-adjust, so the
+   fallback occupies exactly the same box. */
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial'), local('Helvetica Neue'), local('Helvetica');
+  size-adjust: 102.2%;
+  ascent-override: 98.34%;
+  descent-override: 28.87%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: Michroma;
+  src: url('/fonts/michroma.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
