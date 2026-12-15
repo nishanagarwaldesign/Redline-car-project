@@ -6,7 +6,7 @@ import { createGround, type Ground } from './ground';
 
 /** A camera position written the way the beats describe it: aim, then orbit. */
 export interface Framing {
-  /** The point the camera looks at. */
+  /** The point the camera looks at. Mutable: some beats track a moving part. */
   readonly target: Vector3;
   /** Distance from the target. */
   readonly radius: number;

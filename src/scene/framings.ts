@@ -41,7 +41,8 @@ export function createFramings(dimensions: CarDimensions): Record<BeatId, Framin
 
     xray: { target: at(0, 0.42, 0), radius: length * 1.95, azimuth: 0.72, elevation: 0.4 },
 
-    // Overwritten with the engine's own position once the organs are built.
+    // The engine moves when the drive layout changes, so this target is
+    // updated in place every frame rather than fixed at build time.
     engine: { target: at(frontAxleX - 1, 0.44, 0), radius: 8.6, azimuth: 0.95, elevation: 0.5 },
 
     // Both drivetrain beats look down, where the layout reads clearly.
@@ -54,4 +55,19 @@ export function createFramings(dimensions: CarDimensions): Record<BeatId, Framin
     // Almost overhead and far away: the road for the chase game.
     finale: { target: at(6, 0, 0), radius: 44, azimuth: Math.PI, elevation: 1.49 },
   };
+}
+
+/**
+ * Keeps the engine beat looking at the engine, which slides and turns as the
+ * drive layout changes. Called every frame; it writes into the existing
+ * target vector rather than replacing the framing.
+ */
+export function aimAtEngine(framings: Record<BeatId, Framing>, enginePosition: Vector3): void {
+  // A metre back and slightly above, so the camera sees the whole block
+  // rather than sitting inside it.
+  framings.engine.target.set(
+    enginePosition.x - 1,
+    enginePosition.y + 0.1,
+    enginePosition.z,
+  );
 }

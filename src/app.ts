@@ -1,9 +1,16 @@
+import { Vector3 } from 'three';
+
 import { CarModel } from './car/car-model';
+import { applyCarModes } from './car/car-modes';
+import { CarStateTracker, type HeldModes } from './car/car-state';
+import { Crank } from './car/organs/crank';
+import { Organs } from './car/organs/organs';
+import type { DriveLayout } from './car/organs/drivetrain';
 import { beats, beatWords } from './content/beats';
 import { clamp } from './lib/math';
 import { prefersReducedMotion } from './lib/preferences';
 import { cameraPath, clampElevation } from './scene/camera-path';
-import { createFramings, HERO_X } from './scene/framings';
+import { aimAtEngine, createFramings, HERO_X } from './scene/framings';
 import { applyLitGround, sizeContactShadow } from './scene/ground';
 import { idleSway } from './scene/idle-sway';
 import { applyLitState } from './scene/lighting';
@@ -15,6 +22,7 @@ import { createSmoothScroll, SCROLL_DURATION, scrollToOffset } from './scroll/sm
 import { buildStory, sectionTop, Timeline } from './scroll/timeline';
 import { Cards } from './ui/cards';
 import { Chapters } from './ui/chapters';
+import { EngineReadout } from './ui/engine-readout';
 import { renderFacts } from './ui/facts';
 import { createFpsMeter } from './ui/fps-meter';
 import { splitHeadline } from './ui/headline';
@@ -26,6 +34,9 @@ import { Ticks } from './ui/ticks';
  * the diagrams are drawn to, and is carried over from the original.
  */
 const NOMINAL_WIDTH = 2.28;
+
+/** Underbody height above the road, which the organs are laid out against. */
+const GROUND_CLEARANCE = 0.12;
 
 /** ?debug=1 publishes the frame's camera state for comparison work. */
 const DEBUG =
@@ -89,18 +100,39 @@ async function main(): Promise<void> {
   stage.snapAim(framings.hero.target);
 
   const fps = createFpsMeter();
+  const carState = new CarStateTracker();
+  const held: HeldModes = { xray: false, explode: false };
+  const crank = new Crank();
+  const engineReadout = new EngineReadout();
+
+  /** Built once the model has been measured. */
+  let organs: Organs | null = null;
 
   const frame = (dt: number, elapsed: number) => {
     fps?.(dt);
     lenis.raf(performance.now());
 
     const state = timeline.update(dt);
+    const modes = carState.update(state, held, dt);
 
     // The car slides from its hero offset back to the origin as the tour
     // starts, so the beats that follow are all framed on a centred car.
     stage.carGroup.position.x = state.position < 1 ? HERO_X * (1 - clamp(state.position)) : 0;
 
-    const { orbit, target } = cameraPath(state, framings, false);
+    applyCarModes(car, { state: modes, selected: null, lights: 0, signal: 0 }, dt);
+
+    if (organs) {
+      // Posed before the camera reads its position, so the engine beat keeps
+      // the engine framed as a layout change slides and turns it.
+      organs.update(modes, dt, elapsed);
+      aimAtEngine(framings, organs.enginePosition);
+
+      const angle = crank.update(state, modes, dt);
+      const strokes = organs.turnEngine(angle, modes.engine);
+      if (beats[state.nearest].id === 'engine') engineReadout.update(angle, strokes);
+    }
+
+    const { orbit, target } = cameraPath(state, framings, held.explode);
     orbit.theta += idleSway(elapsed, state.heroness);
     clampElevation(orbit);
     stage.aim(orbit, target, dt);
@@ -130,10 +162,12 @@ async function main(): Promise<void> {
 
     renderFrame(renderer, stage, wordmark, {
       narrow: stage.isNarrow,
-      xray: 0,
-      explode: 0,
+      xray: modes.xray,
+      explode: modes.explode,
       game: state.finale,
-      shadowKey: `${car.ready ? 1 : 0}|${stage.carGroup.position.x.toFixed(3)}|${state.position.toFixed(2)}`,
+      shadowKey:
+        `${car.ready ? 1 : 0}|${stage.carGroup.position.x.toFixed(3)}|${state.position.toFixed(2)}` +
+        `|${modes.explode.toFixed(3)}|${modes.xray.toFixed(2)}|${modes.cabin.toFixed(2)}`,
     });
   };
 
@@ -153,7 +187,22 @@ async function main(): Promise<void> {
   }
 
   const dimensions = car.dimensions!;
+
+  organs = new Organs({
+    length: dimensions.length,
+    width: NOMINAL_WIDTH,
+    wheelRadius: dimensions.wheelRadius,
+    groundClearance: GROUND_CLEARANCE,
+    drivelineHeight: GROUND_CLEARANCE + 0.22,
+    frontAxleX: dimensions.frontAxleX,
+    rearAxleX: dimensions.rearAxleX,
+    trackHalf: dimensions.trackHalf,
+    tailpipe: new Vector3(-dimensions.length / 2 + 0.1, GROUND_CLEARANCE + 0.07, -0.45),
+  });
+  car.root.add(organs.root);
+
   framings = createFramings(dimensions);
+  wireCardControls(organs);
 
   car.root.visible = true;
   sizeContactShadow(stage.ground, dimensions.length, NOMINAL_WIDTH);
@@ -223,6 +272,38 @@ function placeWordmark(
     (1 - state.blend) * 1.05,
     state.to > state.from ? 0.4 + state.blend * 0.6 : 0,
   );
+}
+
+/**
+ * The three interactive blocks on the cards. They are wired here rather than
+ * in the card markup, because each one drives the mechanics directly.
+ */
+function wireCardControls(organs: Organs): void {
+  const cards = document.querySelector('#cards');
+  if (!cards) return;
+
+  cards.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+
+    const layout = target.closest<HTMLElement>('[data-layout]');
+    if (layout) {
+      organs.setLayout(layout.dataset.layout as DriveLayout);
+      for (const chip of cards.querySelectorAll('[data-layout]')) {
+        chip.setAttribute('aria-pressed', String(chip === layout));
+      }
+    }
+
+    if (target.closest('#regen')) {
+      organs.regen = !organs.regen;
+      document.querySelector('#regen')?.setAttribute('aria-pressed', String(organs.regen));
+      const note = document.querySelector('#regenNote');
+      if (note) {
+        note.textContent = organs.regen
+          ? 'Lifting off, the motor becomes a generator and energy flows back to the battery.'
+          : 'Energy flows from the battery to the rear wheels.';
+      }
+    }
+  });
 }
 
 main().catch((error) => {
