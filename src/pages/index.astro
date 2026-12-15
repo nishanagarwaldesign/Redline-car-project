@@ -26,6 +26,7 @@ import '../styles/global.css';
   <body>
     <canvas id="scene"></canvas>
     <div id="labels" aria-hidden="true"></div>
+    <div id="ticks" aria-hidden="true"></div>
 
     <header>
       <div class="mark">
@@ -77,6 +78,11 @@ import '../styles/global.css';
       <div></div>
       <div id="facts" aria-label="Measured from the model"></div>
     </div>
+
+    <div id="cards"></div>
+
+    <!-- Nothing but scroll height. Every visible layer is fixed on top. -->
+    <main id="story"></main>
 
     <p id="bootMsg" class="loading" role="status">Opening the garage</p>
 

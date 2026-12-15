@@ -35,7 +35,9 @@ export class Stage {
   /** The field of view before any speed or game widening is added. */
   baseFov: number;
 
-  private readonly spherical = new Spherical();
+  /** The point the camera is looking at, damped towards the beat's target. */
+  readonly aimPoint = new Vector3(0, 0.5, 0);
+
   private readonly offset = new Vector3();
 
   constructor(private readonly renderer: WebGLRenderer) {
@@ -73,24 +75,21 @@ export class Stage {
   }
 
   /**
-   * Points the camera at a framing. `azimuthOffset` is added to the orbit
-   * angle, which is how the idle sway and the drag control both move the
-   * camera without rewriting the beat's framing.
+   * Places the camera on an orbit around a point.
+   *
+   * The aim point is damped rather than snapped, so a beat change moves the
+   * camera's attention smoothly even when the scroll position jumps; the
+   * orbit itself is already smooth because the timeline damps it.
    */
-  apply(framing: Framing, azimuthOffset = 0): void {
-    this.spherical.setFromVector3(
-      this.offset.set(
-        Math.cos(framing.elevation) * Math.cos(framing.azimuth),
-        Math.sin(framing.elevation),
-        Math.cos(framing.elevation) * Math.sin(framing.azimuth),
-      ).multiplyScalar(framing.radius),
-    );
-    this.spherical.theta += azimuthOffset;
-    // Never below the floor, never straight overhead.
-    this.spherical.phi = Math.min(Math.PI / 2 - 0.03, Math.max(0.08, this.spherical.phi));
+  aim(orbit: Spherical, target: Vector3, dt: number): void {
+    this.aimPoint.lerp(target, 1 - Math.exp(-16 * dt));
+    this.camera.position.copy(this.aimPoint).add(this.offset.setFromSpherical(orbit));
+    this.camera.lookAt(this.aimPoint);
+  }
 
-    this.camera.position.copy(framing.target).add(this.offset.setFromSpherical(this.spherical));
-    this.camera.lookAt(framing.target);
+  /** Puts the aim point somewhere without easing, for the first frame. */
+  snapAim(target: Vector3): void {
+    this.aimPoint.copy(target);
   }
 
   /**
