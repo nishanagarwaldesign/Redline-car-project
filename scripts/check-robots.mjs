@@ -12,16 +12,28 @@
  * was intermittent: Cloudflare's edge cache answered some requests without
  * running the Worker that added the header.
  *
- * Usage: node scripts/check-robots.mjs <url> expect-noindex|expect-indexable
+ * Usage: node scripts/check-robots.mjs production|preview
  */
-const [url, expectation] = process.argv.slice(2);
+/** The two deployments, and what each one's robots rule should be. */
+const TARGETS = {
+  production: {
+    url: 'https://redline.nishanagarwal-design.workers.dev',
+    noindex: false,
+  },
+  preview: {
+    url: 'https://redline-preview.nishanagarwal-design.workers.dev',
+    noindex: true,
+  },
+};
 
-if (!url || !['expect-noindex', 'expect-indexable'].includes(expectation ?? '')) {
-  console.error('usage: check-robots.mjs <url> expect-noindex|expect-indexable');
+const target = TARGETS[process.argv[2]];
+
+if (!target) {
+  console.error(`usage: check-robots.mjs ${Object.keys(TARGETS).join('|')}`);
   process.exit(2);
 }
 
-const WANT_NOINDEX = expectation === 'expect-noindex';
+const { url, noindex: wantNoindex } = target;
 const TRIES = 8;
 
 let carried = 0;
@@ -36,16 +48,17 @@ for (let i = 0; i < TRIES; i++) {
   if ((response.headers.get('x-robots-tag') ?? '').includes('noindex')) carried++;
 }
 
-const want = WANT_NOINDEX ? TRIES : 0;
+const want = wantNoindex ? TRIES : 0;
 const ok = carried === want;
 
 console.log(
-  `robots: ${carried}/${TRIES} responses carried noindex, wanted ${want} — ${ok ? 'ok' : 'WRONG'}`,
+  `robots ${process.argv[2]}: ${carried}/${TRIES} responses carried noindex, ` +
+    `wanted ${want} — ${ok ? 'ok' : 'WRONG'}`,
 );
 
 if (!ok) {
   console.error(
-    WANT_NOINDEX
+    wantNoindex
       ? `\n${url} is meant to be hidden from search engines and is not.\n` +
           'Check that the build wrote dist/_headers (scripts/write-headers.mjs).'
       : `\n${url} is production and is telling search engines not to index it.\n` +
