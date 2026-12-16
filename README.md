@@ -46,13 +46,22 @@ several times and fails the deploy if the answer is wrong.
 
 ### Deploying from GitHub
 
-Workers Builds is connected to `redline-preview`: a push rebuilds and
-redeploys it within about a minute. Its build command must leave `NOINDEX`
-unset, so the noindex rule is written.
+Workers Builds settings live under **Workers & Pages** -> the Worker ->
+**Settings** -> **Build**. Set the deploy command to one of the `ci:` scripts
+rather than to `npx wrangler deploy`: they run the robots check afterwards, so
+a wrong setting fails the build instead of shipping quietly.
 
-If `redline` is ever connected the same way, its build command **must** be
-`NOINDEX=0 npm run build`, or production will ship with a noindex. Running
-`npm run check:robots` afterwards will say so either way.
+| Worker | Git branch | Build command | Deploy command | Build variable |
+| --- | --- | --- | --- | --- |
+| `redline-preview` | `preview` | `npm run build` | `npm run ci:deploy:preview` | none |
+| `redline` | `main` | `npm run build` | `npm run ci:deploy` | `NOINDEX` = `0` |
+
+`NOINDEX` goes in **Build variables and secrets**, which the build command can
+read. Without it, production would ship with the noindex rule, which is the
+intended direction of failure -- see above.
+
+Leave **Enable Preview Builds** off under **Branch control**: it runs
+`npx wrangler preview` on every other branch, which is not wanted here.
 
 ## Commands
 
