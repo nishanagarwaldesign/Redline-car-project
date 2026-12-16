@@ -132,7 +132,8 @@ button {
 
 header,
 .hero-side,
-#facts {
+#facts,
+#hud {
   transition:
     opacity 0.9s ease,
     transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -149,6 +150,7 @@ body:not(.lit) #facts {
   transform: translateY(22px);
 }
 
+body:not(.lit) #hud,
 body:not(.lit) #labels {
   opacity: 0;
 }
@@ -925,14 +927,6 @@ body:not(.lit) #ticks {
   color: var(--bg);
 }
 
-body:not(.lit) #hud {
-  opacity: 0;
-}
-
-#hud {
-  transition: opacity 0.9s ease;
-}
-
 /* --------------------------------------------------- scroll-linked parallax */
 
 #hero h1 {
@@ -984,6 +978,16 @@ body:not(.lit) #hud {
     height: 56px;
   }
 
+  /* No room for the label; the icon and aria-pressed carry it. */
+  .snd span {
+    display: none;
+  }
+
+  #hud {
+    top: 66px;
+    right: 10px;
+  }
+
   /* The card becomes a sheet at the foot of the screen. */
   .card {
     inset: auto 10px 10px 10px;
@@ -1028,11 +1032,6 @@ body:not(.lit) #hud {
     display: none;
   }
 
-  #hud {
-    top: 66px;
-    right: 10px;
-  }
-
   .ctl button {
     padding: 0 10px;
   }
@@ -1071,36 +1070,279 @@ body:not(.lit) #hud {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  header,
-  .hero-side,
-  #facts,
-  #hero h1 .w > span {
-    transition: none;
+/* ------------------------------------------------------- garage shutter */
+
+/*
+ * The loading screen is a roller door. It covers the page until the model is
+ * in, then rises: 2.7s of uneven travel from the keyframes below, with the
+ * drum it winds onto rolling up behind it a moment later.
+ */
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/*
+ * The slats. A repeating gradient gives each one a face, a shadow line and
+ * a highlight; the overlaid horizontal gradient darkens both ends so the
+ * door reads as curving away into its guides.
+ */
+.shutter {
+  position: absolute;
+  inset: 0;
+  /* Clear of the drum, so the door appears to come out from under it. */
+  top: 34px;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.45),
+      rgba(0, 0, 0, 0) 14%,
+      rgba(0, 0, 0, 0) 86%,
+      rgba(0, 0, 0, 0.45)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #1b1c1f 0 30px,
+      #101113 30px 33px,
+      #060607 33px 34px,
+      #2a2c30 34px 35.5px
+    );
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  transition: none;
+}
+
+/* A faint vertical shade over the slats, so the door is not evenly flat. */
+.shutter::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(0, 0, 0, 0.05));
+  pointer-events: none;
+}
+
+/* The drum at the head of the opening, which the door winds onto. */
+.drum {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 34px;
+  z-index: 2;
+  background: linear-gradient(#2c2e32, #131416);
+  border-bottom: 1px solid #3a3d42;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* The floor rail the door closes onto, with its painted centre mark. */
+.rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  background: linear-gradient(#2c2e32, #16171a);
+  border-top: 1px solid #3a3d42;
+}
+
+.rail span {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 120px;
+  height: 6px;
+  translate: -50% 0;
+  background: var(--accent);
+}
+
+/* The plate bolted to the door: the name, the download and the button. */
+.plate {
+  --rv: rgba(255, 255, 255, 0.7);
+  position: relative;
+  padding: 22px 26px 18px;
+  background-color: #0b0c0e;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  min-width: 270px;
+  text-align: left;
+}
+
+.plate b {
+  display: block;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+}
+
+.plate .bar {
+  display: block;
+  height: 2px;
+  margin: 14px 0 10px;
+  background: rgba(255, 255, 255, 0.14);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Scaled from 0 to 1 as the model arrives. */
+.plate .bar i {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.2s;
+}
+
+#bootMsg {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.6);
+  /* Tabular, so the percentage does not jitter as it counts up. */
+  font-variant-numeric: tabular-nums;
+}
+
+#openGarage {
+  margin-top: 16px;
+  width: 100%;
+  justify-content: space-between;
+  background-color: #fff;
+  color: #0b0c0e;
+  border-color: #fff;
+  --rv: #0b0c0e;
+}
+
+#openGarage:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.snote {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.ready .shutter {
+  animation: rise 2.7s linear forwards;
+}
+
+.ready .drum {
+  animation: drumUp 0.6s ease-in 2.75s forwards;
+}
+
+/* Hidden only once both have finished, so nothing flickers back in. */
+.ready #boot {
+  visibility: hidden;
+  transition: visibility 0s 3.4s;
+}
+
+/*
+ * The door's travel. Deliberately uneven: it jolts, settles, then accelerates
+ * away, which is what makes it read as a mechanism rather than a wipe.
+ */
+@keyframes rise {
+  0% {
+    transform: translateY(0);
+  }
+  5% {
+    transform: translateY(-1.6%);
+  }
+  8% {
+    transform: translateY(-1%);
+  }
+  14% {
+    transform: translateY(-6%);
+  }
+  20% {
+    transform: translateY(-10%);
+  }
+  24% {
+    transform: translateY(-11%);
+  }
+  36% {
+    transform: translateY(-27%);
+  }
+  48% {
+    transform: translateY(-44%);
+  }
+  52% {
+    transform: translateY(-47%);
+  }
+  66% {
+    transform: translateY(-68%);
+  }
+  80% {
+    transform: translateY(-87%);
+  }
+  92% {
+    transform: translateY(-98%);
+  }
+  100% {
+    transform: translateY(-100%);
   }
 }
 
-/* ------------------------------------------------------- loading readout */
-
-/*
- * Stands in for the garage boot sequence until that is built. The shutter
- * covers the wait on the finished page, so there is no poster image.
- */
-.loading {
-  position: fixed;
-  left: 50%;
-  bottom: 28px;
-  transform: translateX(-50%);
-  margin: 0;
-  z-index: 25;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-  color: #6b7076;
-  font-variant-numeric: tabular-nums;
-  transition: opacity 0.5s ease;
+@keyframes drumUp {
+  to {
+    transform: translateY(-110%);
+  }
 }
 
-body.lit .loading {
-  opacity: 0;
-  pointer-events: none;
+/* ----------------------------------------------------------- sound toggle */
+
+.snd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background-color: var(--panel);
+  font-size: 14px;
+  color: var(--soft);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.snd svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The two waves coming off the speaker dim when sound is off. */
+.snd[aria-pressed='false'] .w {
+  opacity: 0.25;
+}
+
+.snd[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.snd:hover {
+  border-color: var(--ink);
+}
+
+/* --------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  /* No travel: the door fades out where it stands. */
+  .ready .shutter,
+  .ready .drum {
+    animation: none;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+
+  header,
+  .hero-side,
+  #facts,
+  #hud,
+  #hero h1 .w > span {
+    transition: none;
+  }
 }

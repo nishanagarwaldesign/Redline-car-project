@@ -130,7 +130,14 @@ function createContactShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
 
   const mesh = new Mesh(
     new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false }),
+    new MeshBasicMaterial({
+      map: new CanvasTexture(canvas),
+      transparent: true,
+      depthWrite: false,
+      // Constant: the lights-up ramp drives the cast shadow but never this
+      // one, which only exists to stop the car looking like it floats.
+      opacity: 0.4,
+    }),
   );
   mesh.rotation.x = -Math.PI / 2;
   // Just clear of the floor, to stay out of the depth fight with it.
@@ -148,18 +155,4 @@ function createContactShadow(): Mesh<PlaneGeometry, MeshBasicMaterial> {
  */
 export function sizeContactShadow(ground: Ground, length: number, nominalWidth: number): void {
   ground.contact.scale.set(length * 1.2, nominalWidth * 1.5, 1);
-}
-
-/**
- * Where the boot sequence leaves the floor: both colours fully up to white,
- * so what remains visible is the grid and the shadow. The dark garage floor
- * is the same shader with uGlow and uBg ramped down.
- */
-export function applyLitGround(ground: Ground): void {
-  ground.uniforms.uGlow.value = new Color('#ffffff');
-  ground.uniforms.uBg.value = new Color('#ffffff');
-  // 0.2, not the 0.16 the theme pass sets: the boot sequence writes this
-  // one last time as the lights reach full and then stops touching it.
-  ground.shadowCatcher.material.opacity = 0.2;
-  ground.contact.material.opacity = 0.4;
 }

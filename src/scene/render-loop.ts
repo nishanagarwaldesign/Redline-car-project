@@ -1,4 +1,4 @@
-import type { WebGLRenderer } from 'three';
+import type { Object3D, WebGLRenderer } from 'three';
 
 import type { Stage } from './stage';
 import type { Wordmark } from './wordmark';
@@ -16,6 +16,12 @@ export interface FrameConditions {
    * still for most of its life means almost never.
    */
   readonly shadowKey: string;
+  /**
+   * Objects parented to the car but drawn with depth testing off, which the
+   * reflection pass must leave out: upside down and in front of everything,
+   * they would be annotations floating under the floor.
+   */
+  readonly hideInMirror?: readonly Object3D[];
 }
 
 /** The shadow key from the last frame that re-rendered the shadow map. */
@@ -46,6 +52,9 @@ export function renderFrame(
     ground.contact.visible = false;
     const wordmarkWasVisible = wordmark.planes.map((plane) => plane.visible);
     for (const plane of wordmark.planes) plane.visible = false;
+    const hidden = conditions.hideInMirror ?? [];
+    const hiddenWasVisible = hidden.map((object) => object.visible);
+    for (const object of hidden) object.visible = false;
 
     renderer.render(stage.scene, stage.camera);
 
@@ -54,6 +63,9 @@ export function renderFrame(
     ground.contact.visible = true;
     wordmark.planes.forEach((plane, i) => {
       plane.visible = wordmarkWasVisible[i];
+    });
+    hidden.forEach((object, i) => {
+      object.visible = hiddenWasVisible[i];
     });
   }
 

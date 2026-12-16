@@ -1,7 +1,11 @@
 import { Vector3 } from 'three';
 
+import { GarageAudio } from './audio/garage-audio';
+import { wireSound } from './audio/sound-toggle';
 import { CarModel } from './car/car-model';
 import { applyCarModes } from './car/car-modes';
+import { Headlamps } from './car/headlamps';
+import { LampHalos } from './car/lamp-halos';
 import { CarStateTracker, type HeldModes } from './car/car-state';
 import { Crank } from './car/organs/crank';
 import { GENERATED_PARTS } from './content/glossary';
@@ -14,15 +18,18 @@ import { clamp } from './lib/math';
 import { prefersReducedMotion } from './lib/preferences';
 import { cameraPath, clampElevation } from './scene/camera-path';
 import { aimAtEngine, createFramings, HERO_X } from './scene/framings';
-import { applyLitGround, sizeContactShadow } from './scene/ground';
+import { sizeContactShadow } from './scene/ground';
 import { idleSway } from './scene/idle-sway';
-import { applyLitState } from './scene/lighting';
+import { DimensionLines } from './scene/dimensions';
+import { applyLightsUp, BootRamp } from './scene/lights-up';
+import { RoadSpeed, WheelRoll } from './scene/road-speed';
 import { renderFrame, startRenderLoop } from './scene/render-loop';
 import { createRenderer } from './scene/renderer';
 import { Stage } from './scene/stage';
 import { Wordmark } from './scene/wordmark';
 import { createSmoothScroll, SCROLL_DURATION, scrollToOffset } from './scroll/smooth-scroll';
 import { buildStory, sectionTop, Timeline } from './scroll/timeline';
+import { BootOverlay } from './ui/boot';
 import { Cards } from './ui/cards';
 import { Chapters } from './ui/chapters';
 import { Caption } from './ui/caption';
@@ -61,6 +68,7 @@ async function main(): Promise<void> {
   const wordmark = new Wordmark(renderer, stage.camera);
 
   const hero = select<HTMLElement>('#hero');
+  const hud = select<HTMLElement>('#hud');
   splitHeadline(select<HTMLElement>('#hero h1'));
 
   const car = new CarModel();
@@ -106,13 +114,52 @@ async function main(): Promise<void> {
   stage.snapAim(framings.hero.target);
 
   const fps = createFpsMeter();
+  const audio = new GarageAudio();
+  wireSound(audio);
+
+  const road = new RoadSpeed();
+  const wheels = new WheelRoll();
+  const headlamps = new Headlamps();
+  /** Built with the model, from the headlights' own bounds. */
+  let halos: LampHalos | null = null;
+
+  // The boot sequence. The ramp is read every frame from the moment the
+  // shutter is released; its cues fire the sounds and, at the end, hand the
+  // page over to the scroll.
+  const bootRamp = new BootRamp({
+    starter: () => audio.starter(),
+    lightOn: () => audio.lightOn(),
+    rise: () => audio.rise(),
+    handOver: () => {
+      document.body.classList.add('lit');
+      // The page only becomes scrollable here, so the sections could not be
+      // measured before now.
+      timeline.measure();
+    },
+  });
+
+  const boot = new BootOverlay(async () => {
+    // The click is the gesture the browser wants, so this is the one moment
+    // the audio context can be started.
+    await audio.ensure();
+    audio.shutter(2.7);
+    bootRamp.release(prefersReducedMotion);
+  });
+
+  /** True once the lights have finished coming up. */
+  let litSettled = false;
+
   const carState = new CarStateTracker();
   const held: HeldModes = { xray: false, explode: false };
   const crank = new Crank();
   const engineReadout = new EngineReadout();
 
-  /** Built once the model has been measured. */
+  /** Both built once the model has been measured. */
   let organs: Organs | null = null;
+  let dimensionLines: DimensionLines | null = null;
+
+  /** The beat the length and height are called out on. */
+  const SIDE_BEAT = beats.findIndex((beat) => beat.id === 'side');
 
   // Hovering a label lights the part; clicking one pins the caption.
   let hovered: string | null = null;
@@ -158,9 +205,23 @@ async function main(): Promise<void> {
   /** Beat the camera offsets were last cleared on. */
   let lastBeat = -1;
 
+  /**
+   * Previous frame's readings. The mode levels drive the cues that fire on a
+   * crossing; the other two are differentiated into the engine's revs, so
+   * that turning the crank by scroll is what makes it rev.
+   */
+  const previous = { explode: 0, xray: 0, intoTour: 0, crank: 0 };
+
   const frame = (dt: number, elapsed: number) => {
     fps?.(dt);
     lenis.raf(performance.now());
+
+    // The garage, first: everything below is drawn by whatever light it has
+    // reached.
+    const lights = bootRamp.sample();
+    if (!litSettled) {
+      litSettled = applyLightsUp(stage.scene, stage.lighting, stage.ground, lights);
+    }
 
     const state = timeline.update(dt);
     const modes = carState.update(state, held, dt);
@@ -173,6 +234,7 @@ async function main(): Promise<void> {
         drag.reset();
         caption.hide();
         syncHighlight();
+        audio.tick();
       }
       lastBeat = state.nearest;
     }
@@ -184,24 +246,83 @@ async function main(): Promise<void> {
     // centres itself against its own world position, and it is invisible
     // until then anyway, so moving the group first would bake this offset
     // into every dimension the diagram is laid out from.
-    stage.carGroup.position.x = !car.ready
-      ? 0
-      : state.position < 1
-        ? HERO_X * (1 - clamp(state.position))
-        : 0;
+    const onHero = state.position < 1;
+    const intoTour = clamp(state.position);
+    stage.carGroup.position.x = !car.ready ? 0 : onHero ? HERO_X * (1 - intoTour) : 0;
 
-    applyCarModes(car, { state: modes, selected: null, lights: 0, signal: 0 }, dt);
+    // The lamps come on as soon as the tour starts, and go off again if you
+    // scroll back to the hero.
+    const lampsOn = state.position > 0.01;
+    headlamps.update(lampsOn, elapsed, dt);
 
+    // While the car sits on the hero with its engine running it idles: a
+    // barely visible shake, and a lean as it pulls away.
+    const still = prefersReducedMotion;
+    stage.carGroup.position.y =
+      lampsOn && onHero && !still ? Math.sin(elapsed * 75) * 0.0014 * (1 - intoTour) : 0;
+    stage.carGroup.rotation.z =
+      onHero && !still ? -Math.sin(intoTour * Math.PI) * 0.012 * (intoTour < 0.5 ? 1 : -0.6) : 0;
+
+    // How fast the page is being scrolled, read as road speed, and
+    // everything that follows from it.
+    road.update(dt, car.dimensions?.wheelRadius ?? 0.38, modes.explode);
+    stage.carGroup.rotation.z += clamp(road.acceleration * 1.2e-4, -0.02, 0.02);
+
+    // Only once the model is in: until then the car is held at the origin
+    // rather than at its hero offset, and feeding that difference to the
+    // wheels would roll them backwards as the car took its place.
+    if (car.ready) {
+      car.spin(
+        wheels.update(
+          stage.carGroup.position.x,
+          HERO_X,
+          car.dimensions?.wheelRadius ?? 0.38,
+          road.roll,
+          dt,
+        ),
+      );
+      car.steer(-drag.pointerX * 0.3 * (1 - modes.explode) * (1 - modes.xray));
+    }
+
+    stage.ground.uniforms.uOff.value = road.distance;
+    stage.ground.uniforms.uGrid.value =
+      (0.06 + 0.1 * clamp(road.speed / 120)) * (1 - modes.xray * 0.6);
+
+    // The boot's own lamp level and the car's own are whichever is brighter.
+    const lampLevel = Math.max(headlamps.level, lights.lamps);
+    applyCarModes(
+      car,
+      { state: modes, selected: null, lights: lampLevel, signal: headlamps.signal },
+      dt,
+    );
+    halos?.update(
+      lampLevel,
+      lights.lit,
+      // How dark the scene still is. The flood counts for half, because it
+      // lights the room without lighting the car.
+      1 - Math.max(lights.lit, lights.flood * 0.5),
+      modes.xray,
+      modes.explode,
+      car.ready ? 1 : 0,
+    );
+
+    let crankAngle = crank.angle;
     if (organs) {
       // Posed before the camera reads its position, so the engine beat keeps
       // the engine framed as a layout change slides and turns it.
       organs.update(modes, dt, elapsed);
       aimAtEngine(framings, organs.enginePosition);
 
-      const angle = crank.update(state, modes, dt);
-      const strokes = organs.turnEngine(angle, modes.engine);
-      if (beats[state.nearest].id === 'engine') engineReadout.update(angle, strokes);
+      crankAngle = crank.update(state, modes, dt);
+      const strokes = organs.turnEngine(crankAngle, modes.engine);
+      if (beats[state.nearest].id === 'engine') engineReadout.update(crankAngle, strokes);
     }
+
+    // How fast the reader is turning the hero away, and the crank over.
+    const heroRate = Math.abs(intoTour - previous.intoTour) / Math.max(dt, 0.001);
+    const crankRate = Math.abs(crankAngle - previous.crank) / Math.max(dt, 0.001);
+    previous.intoTour = intoTour;
+    previous.crank = crankAngle;
 
     const { orbit, target } = cameraPath(state, framings, held.explode);
     // Drag and pointer lean are added to the beat's own orbit, so turning
@@ -212,14 +333,42 @@ async function main(): Promise<void> {
     orbit.phi -= drag.elevation + drag.pointerY * 0.12;
     clampElevation(orbit);
     stage.aim(orbit, target, dt);
+
+    // Scrolling fast shakes the camera a little, the way a long lens does in
+    // a chase car.
+    if (!still && road.speed > 40) {
+      stage.camera.position.y += Math.sin(elapsed * 47) * 0.004 * (road.speed / 260);
+    }
+
+    // Until the garage sequence has run, the camera is held low and square
+    // in front of the car -- the view from the doorway -- and then walks out
+    // to the hero's framing over two and a half seconds.
+    if (lights.camera < 1) {
+      const from = new Vector3(HERO_X + (car.dimensions?.length ?? 4.36) * 1.62, 0.58, 0);
+      const at = new Vector3(HERO_X + 0.2, 0.5, 0);
+      stage.camera.position.copy(from.lerp(stage.camera.position, lights.camera));
+      stage.camera.lookAt(at.lerp(stage.aimPoint, lights.camera));
+    }
+
+    // Speed widens the lens, which is most of why fast scrolling feels fast.
+    stage.camera.fov = Math.min(72, stage.baseFov + Math.min(9, road.speed * 0.045));
     stage.applyViewOffset(state.heroness);
 
-    placeWordmark(stage, wordmark, orbit.radius, state, car.ready ? 1 : 0);
+    // The wordmark comes up with the lights, and halves in x-ray so it does
+    // not read through the glass body.
+    placeWordmark(stage, wordmark, orbit.radius, state, lights.lit * (1 - modes.xray * 0.5));
 
     hero.style.opacity = String(state.heroness);
     hero.style.setProperty('--r', (-(1 - state.heroness)).toFixed(3));
     hero.style.visibility = state.heroness > 0.01 ? 'visible' : 'hidden';
     hero.inert = state.heroness < 0.5;
+
+    // The model controls belong to the tour, not to the hero: they arrive
+    // as the headline leaves, and go again at the finale. The fade is four
+    // times faster than the hero's, so they are not both half-there at once.
+    hud.style.opacity = String(clamp(1 - state.heroness * 4) * (1 - state.finale));
+    hud.style.visibility =
+      state.heroness > 0.24 || state.finale > 0.95 ? 'hidden' : 'visible';
 
     if (DEBUG) {
       (window as unknown as Record<string, unknown>).__redline = {
@@ -243,6 +392,14 @@ async function main(): Promise<void> {
       };
     }
 
+    // The measurements belong to the profile view and to nothing else: they
+    // fade in as it arrives and go the moment the car stops being a shape.
+    dimensionLines?.setOpacity(
+      clamp(1.6 - Math.abs(state.position - SIDE_BEAT) * 3.2) *
+        (1 - modes.explode) *
+        (1 - modes.xray),
+    );
+
     cards.update(state, stage.isNarrow);
     chapters.update(state);
     ticks.update(state);
@@ -250,8 +407,31 @@ async function main(): Promise<void> {
 
     labels.update(state, stage.camera, resolveAnchor, stage.isNarrow, cardBounds(state));
 
+    // Crossings, not levels: these fire once as the car comes apart or the
+    // body turns to glass.
+    if (modes.explode > 0.5 !== previous.explode > 0.5) audio.whoosh(modes.explode > 0.5);
+    if (modes.xray > 0.5 !== previous.xray > 0.5) audio.shimmer(modes.xray > 0.5);
+    previous.explode = modes.explode;
+    previous.xray = modes.xray;
+
+    audio.update({
+      dt,
+      // The engine is running once the boot has started it, or once the
+      // lamps are on, and stops on the finale.
+      engineOn: lampsOn || lights.engineRunning,
+      rpm: engineRpm(state, modes, road.speed, lights.rpm, heroRate, crankRate),
+      // The petrol engine gives way to the motor, and both duck as the car
+      // comes apart.
+      engineVol: (1 - modes.ev) * (1 - modes.explode * 0.6),
+      evVol: modes.ev,
+      evSpeed: Math.max(modes.flow * (organs?.regen ? 0.35 : 0.7), road.speed / 260),
+      signal: headlamps.signal,
+      room: 1,
+    });
+
     renderFrame(renderer, stage, wordmark, {
       narrow: stage.isNarrow,
+      hideInMirror: dimensionLines ? [dimensionLines.root] : undefined,
       xray: modes.xray,
       explode: modes.explode,
       game: state.finale,
@@ -298,14 +478,12 @@ async function main(): Promise<void> {
   addEventListener('pagehide', stopLoop, { once: true });
 
   // Everything above runs before the model is requested, so the page paints,
-  // the lights are already set up, and the 3.2 MB arrives into a live scene.
-  const progress = select<HTMLElement>('#bootMsg');
+  // the lights are already set up, and the 3.2 MB arrives into a live scene
+  // behind a closed garage door.
   try {
-    await car.load('/model/car.glb', (fraction) => {
-      progress.textContent = `Opening the garage ${Math.round(fraction * 100)}%`;
-    });
+    await car.load('/model/car.glb', (fraction) => boot.setProgress(fraction));
   } catch {
-    progress.textContent = 'The model could not load. Please refresh the page.';
+    boot.failed();
     return;
   }
 
@@ -328,14 +506,46 @@ async function main(): Promise<void> {
   wireCardControls(organs);
 
   car.root.visible = true;
+  halos = new LampHalos(car.root, car.boxOf('BodyHeadlights'));
+
+  // On the car's group rather than on the car itself, so the annotation
+  // stays square to the floor while the body is taken apart.
+  dimensionLines = new DimensionLines(dimensions);
+  dimensionLines.attachTo(stage.carGroup);
   sizeContactShadow(stage.ground, dimensions.length, NOMINAL_WIDTH);
-  applyLitState(stage.scene, stage.lighting);
-  applyLitGround(stage.ground);
 
   renderFacts(select<HTMLElement>('#facts'), dimensions);
-  progress.textContent = 'Ready';
-  document.body.classList.add('lit');
-  timeline.measure();
+
+  // The lights stay down and the page stays locked: from here it is the
+  // visitor's move.
+  boot.ready();
+}
+
+/**
+ * What the engine should be doing, in rpm.
+ *
+ * The engine answers to the reader rather than to a clock. On the hero it
+ * revs to how fast you are pulling away; on the engine beat it revs to how
+ * fast you are turning the crank, which is the whole point of that beat; on
+ * the drivetrain beats it holds a working 1500 because power has to be
+ * coming from somewhere. Underneath all of that, scrolling itself sets a
+ * floor, so the engine is never quieter than the car is fast.
+ */
+function engineRpm(
+  state: { position: number; nearest: number },
+  modes: { flow: number },
+  roadSpeed: number,
+  bootRpm: number,
+  heroRate: number,
+  crankRate: number,
+): number {
+  let rpm = 900;
+
+  if (state.position < 1) rpm = 950 + Math.min(5200, heroRate * 2600);
+  else if (beats[state.nearest].id === 'engine') rpm = 950 + Math.min(5200, crankRate * 6);
+  else if (modes.flow > 0.3) rpm = 1500;
+
+  return Math.max(rpm, 900 + roadSpeed * 24, bootRpm);
 }
 
 /**

@@ -75,12 +75,3 @@ export function createLighting(scene: Scene): Lighting {
 
   return { key, ambient, spot };
 }
-
-/** Puts the lights where the boot sequence leaves them. */
-export function applyLitState(scene: Scene, lighting: Lighting): void {
-  scene.environmentIntensity = LIT.environmentIntensity;
-  lighting.key.intensity = LIT.keyIntensity;
-  lighting.ambient.intensity = LIT.ambientIntensity;
-  lighting.spot.intensity = LIT.spotIntensity;
-  lighting.spot.castShadow = false;
-}

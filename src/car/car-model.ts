@@ -359,6 +359,26 @@ export class CarModel {
     };
   }
 
+  /** Rolls every wheel to `angle` radians. */
+  spin(angle: number): void {
+    for (const node of this.spinners) {
+      const { axis, sign } = node.userData as { axis: Vector3; sign: number };
+      node.quaternion.setFromAxisAngle(axis, -angle * sign);
+    }
+  }
+
+  /**
+   * Turns the front wheels by `angle` radians, about their own rest pose, so
+   * the toe the model is built with is kept.
+   */
+  steer(angle: number): void {
+    for (const { pivot, axis, sign } of this.steers) {
+      pivot.quaternion
+        .setFromAxisAngle(axis, angle * sign)
+        .premultiply(pivot.userData.rest as Quaternion);
+    }
+  }
+
   /** Where a label for `key` should point, in world space. */
   anchorOf(key: string): Vector3 | null {
     return anchorWorldPosition(this.anchors, key);
