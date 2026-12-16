@@ -81,6 +81,11 @@ export class Organs {
     return this.engine.group.position;
   }
 
+  /** How much the engine is currently enlarged, so a label can clear it. */
+  get engineScale(): number {
+    return this.engine.group.scale.y;
+  }
+
   setLayout(layout: DriveLayout): void {
     this.layout = layout;
   }

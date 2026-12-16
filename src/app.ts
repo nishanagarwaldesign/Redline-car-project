@@ -4,6 +4,9 @@ import { CarModel } from './car/car-model';
 import { applyCarModes } from './car/car-modes';
 import { CarStateTracker, type HeldModes } from './car/car-state';
 import { Crank } from './car/organs/crank';
+import { GENERATED_PARTS } from './content/glossary';
+import { OrbitDrag } from './input/orbit-drag';
+import { Picker } from './input/picking';
 import { Organs } from './car/organs/organs';
 import type { DriveLayout } from './car/organs/drivetrain';
 import { beats, beatWords } from './content/beats';
@@ -22,7 +25,10 @@ import { createSmoothScroll, SCROLL_DURATION, scrollToOffset } from './scroll/sm
 import { buildStory, sectionTop, Timeline } from './scroll/timeline';
 import { Cards } from './ui/cards';
 import { Chapters } from './ui/chapters';
+import { Caption } from './ui/caption';
 import { EngineReadout } from './ui/engine-readout';
+import { Labels } from './ui/labels';
+import { ModeControls } from './ui/mode-controls';
 import { renderFacts } from './ui/facts';
 import { createFpsMeter } from './ui/fps-meter';
 import { splitHeadline } from './ui/headline';
@@ -108,16 +114,81 @@ async function main(): Promise<void> {
   /** Built once the model has been measured. */
   let organs: Organs | null = null;
 
+  // Hovering a label lights the part; clicking one pins the caption.
+  let hovered: string | null = null;
+  const caption = new Caption(() => {
+    caption.hide();
+    syncHighlight();
+  });
+
+  const labels = new Labels(
+    select<HTMLElement>('#labels'),
+    (key) => {
+      hovered = key;
+      syncHighlight();
+    },
+    (key) => {
+      caption.show(key);
+      syncHighlight();
+    },
+  );
+
+  const syncHighlight = () => {
+    const active = new Set<string>();
+    if (hovered) active.add(hovered);
+    if (caption.selected) active.add(caption.selected);
+    labels.setActive(active);
+    if (organs) organs.highlighted = hovered ?? caption.selected;
+  };
+
+  const picker = new Picker(stage.carGroup);
+  const drag = new OrbitDrag(canvas, (event) => {
+    const key = picker.pick(event.clientX, event.clientY, stage.camera);
+    if (key) caption.show(key);
+    else caption.hide();
+    syncHighlight();
+  });
+
+  const controls = new ModeControls(held, () => {
+    drag.reset();
+    caption.hide();
+    syncHighlight();
+  });
+
+  /** Beat the camera offsets were last cleared on. */
+  let lastBeat = -1;
+
   const frame = (dt: number, elapsed: number) => {
     fps?.(dt);
     lenis.raf(performance.now());
 
     const state = timeline.update(dt);
     const modes = carState.update(state, held, dt);
+    drag.update(dt);
+
+    // Moving to another beat clears a hand-turned camera and any pinned
+    // caption, so each beat starts from its own framing.
+    if (state.nearest !== lastBeat) {
+      if (lastBeat >= 0) {
+        drag.reset();
+        caption.hide();
+        syncHighlight();
+      }
+      lastBeat = state.nearest;
+    }
 
     // The car slides from its hero offset back to the origin as the tour
     // starts, so the beats that follow are all framed on a centred car.
-    stage.carGroup.position.x = state.position < 1 ? HERO_X * (1 - clamp(state.position)) : 0;
+    //
+    // Held at the origin until the model is in: the model measures and
+    // centres itself against its own world position, and it is invisible
+    // until then anyway, so moving the group first would bake this offset
+    // into every dimension the diagram is laid out from.
+    stage.carGroup.position.x = !car.ready
+      ? 0
+      : state.position < 1
+        ? HERO_X * (1 - clamp(state.position))
+        : 0;
 
     applyCarModes(car, { state: modes, selected: null, lights: 0, signal: 0 }, dt);
 
@@ -133,7 +204,12 @@ async function main(): Promise<void> {
     }
 
     const { orbit, target } = cameraPath(state, framings, held.explode);
-    orbit.theta += idleSway(elapsed, state.heroness);
+    // Drag and pointer lean are added to the beat's own orbit, so turning
+    // the car by hand never fights the scroll.
+    orbit.theta +=
+      drag.azimuth + idleSway(elapsed, state.heroness) +
+      drag.pointerX * (0.35 + 0.4 * state.heroness);
+    orbit.phi -= drag.elevation + drag.pointerY * 0.12;
     clampElevation(orbit);
     stage.aim(orbit, target, dt);
     stage.applyViewOffset(state.heroness);
@@ -153,12 +229,26 @@ async function main(): Promise<void> {
         camera: stage.camera.position.toArray(),
         fov: stage.camera.fov,
         dims: car.dimensions,
+        // The scene objects, so a browser console can inspect the graph.
+        stage,
+        car,
+        organs,
+        // Resolved label anchors, for checking which parts can be labelled.
+        anchors: Object.fromEntries(
+          [...new Set(beats.flatMap((b) => b.labels ?? []))].map((key) => [
+            key,
+            resolveAnchor(key)?.toArray().map((v) => +v.toFixed(2)) ?? null,
+          ]),
+        ),
       };
     }
 
     cards.update(state, stage.isNarrow);
     chapters.update(state);
     ticks.update(state);
+    controls.update(drag.moved, caption.selected !== null);
+
+    labels.update(state, stage.camera, resolveAnchor, stage.isNarrow, cardBounds(state));
 
     renderFrame(renderer, stage, wordmark, {
       narrow: stage.isNarrow,
@@ -170,6 +260,39 @@ async function main(): Promise<void> {
         `|${modes.explode.toFixed(3)}|${modes.xray.toFixed(2)}|${modes.cabin.toFixed(2)}`,
     });
   };
+
+  /**
+   * Where a label should point. Organs that the model does not have come
+   * from the generated diagram; everything else from the model itself, so
+   * the label travels with its panel when the car explodes.
+   */
+  function resolveAnchor(key: string): Vector3 | null {
+    if (organs) {
+      const layout = organs.layoutAnchors()[key];
+      if (layout) return layout;
+
+      if (GENERATED_PARTS.has(key)) {
+        if (key === 'engine') {
+          // The engine's own label follows it, and rides on top of it as it
+          // grows on the engine beat.
+          return organs.enginePosition
+            .clone()
+            .add(new Vector3(0, 0.36 * organs.engineScale, 0));
+        }
+        return organs.anchors[key] ?? null;
+      }
+    }
+    return car.anchorOf(key);
+  }
+
+  /** The copy card's footprint, so labels keep clear of the text. */
+  function cardBounds(state: { nearest: number }) {
+    const card = document.querySelectorAll<HTMLElement>('#cards .card')[state.nearest - 1];
+    const text = card?.firstElementChild as HTMLElement | undefined;
+    if (!text) return null;
+    const box = text.getBoundingClientRect();
+    return { x0: 0, y0: 0, x1: box.right + 16, y1: box.bottom + 14 };
+  }
 
   const stopLoop = startRenderLoop(frame);
   addEventListener('pagehide', stopLoop, { once: true });

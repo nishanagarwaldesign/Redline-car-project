@@ -2,6 +2,7 @@ import { Box3, Group, Mesh, Object3D, Quaternion, Vector3, type Material } from 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
+import { anchorWorldPosition, buildAnchors, type AnchorTable } from './anchors';
 import { measureAxle } from './axle';
 import { createEdgeMaterial, lampName, pickName, tintMaterial, type LightName, type Tint } from './materials';
 import { palette } from './palette';
@@ -90,6 +91,9 @@ export class CarModel {
   dimensions: CarDimensions | null = null;
   ready = false;
 
+  /** Label anchor points, in the local space of the part each rides on. */
+  private anchors: AnchorTable = {};
+
   constructor() {
     this.root.visible = false;
   }
@@ -161,6 +165,14 @@ export class CarModel {
     this.prepareSurfaces(scene);
     this.dropToFloor();
     this.dimensions = this.measure();
+
+    const underside = this.nodes.BodyUnderside ?? scene;
+    this.anchors = buildAnchors(
+      this.nodes,
+      (name) => this.boxOf(name),
+      underside,
+      this.dimensions.wheelRadius,
+    );
   }
 
   /**
@@ -345,6 +357,11 @@ export class CarModel {
       rearAxleX: rearCentre.x,
       trackHalf: frontCentre.z,
     };
+  }
+
+  /** Where a label for `key` should point, in world space. */
+  anchorOf(key: string): Vector3 | null {
+    return anchorWorldPosition(this.anchors, key);
   }
 
   /** World-space bounds of a named node, or null if the model has no such node. */

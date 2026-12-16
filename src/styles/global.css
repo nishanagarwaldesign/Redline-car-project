@@ -727,6 +727,212 @@ body:not(.lit) #ticks {
   display: none;
 }
 
+/* ------------------------------------------------- labels and the caption */
+
+/*
+ * Labels are DOM over the canvas rather than drawn in 3D: the type stays
+ * crisp at any distance, and it can be hovered, clicked and read out.
+ */
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  will-change: transform;
+}
+
+/* The dot that touches the part. White ring so it reads on any surface. */
+.tag i {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 4px rgba(11, 12, 14, 0.25);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: scale 0.2s;
+}
+
+.tag:hover i {
+  scale: 1.25;
+}
+
+.tag span {
+  position: absolute;
+  left: 14px;
+  top: -13px;
+  padding: 6px 9px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  background-color: #fff;
+  border: 1px solid rgba(11, 12, 14, 0.16);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.05);
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    translate 0.25s,
+    border-color 0.2s,
+    background-color 0.2s,
+    color 0.2s;
+}
+
+/* Flipped to the other side of the dot when there is no room on the right. */
+.tag.left span {
+  left: auto;
+  right: 14px;
+}
+
+.tag:hover span {
+  border-color: var(--ink);
+}
+
+.tag.on i {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 5px var(--accent);
+}
+
+.tag.on span {
+  background-color: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+  --rv: rgba(255, 255, 255, 0.75);
+}
+
+/* ------------------------------------------------------------------ hud */
+
+#hud {
+  position: fixed;
+  right: var(--g);
+  top: 84px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+#hud > * {
+  pointer-events: auto;
+}
+
+.hud-r {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+#caption {
+  position: relative;
+  width: 310px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background-color: var(--panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+#caption b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 550;
+}
+
+#caption b::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+#caption p {
+  margin: 6px 0 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+
+#capClose {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ctl {
+  display: flex;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  background-color: var(--panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ctl button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font-size: 13.5px;
+  color: var(--soft);
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.ctl button svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Reset is only in the bar when it would do something, and `display: flex`
+   above would otherwise defeat the hidden attribute. */
+.ctl button[hidden] {
+  display: none;
+}
+
+.ctl button:hover {
+  color: var(--ink);
+}
+
+.ctl button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+body:not(.lit) #hud {
+  opacity: 0;
+}
+
+#hud {
+  transition: opacity 0.9s ease;
+}
+
 /* --------------------------------------------------- scroll-linked parallax */
 
 #hero h1 {
@@ -820,6 +1026,24 @@ body:not(.lit) #ticks {
 
   #ticks {
     display: none;
+  }
+
+  #hud {
+    top: 66px;
+    right: 10px;
+  }
+
+  .ctl button {
+    padding: 0 10px;
+  }
+
+  .tag span {
+    font-size: 13px;
+    padding: 7px 9px;
+  }
+
+  #caption {
+    width: min(310px, calc(100vw - 20px));
   }
 
   #hero {

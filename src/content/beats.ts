@@ -25,6 +25,12 @@ export interface Beat {
   readonly control?: 'strokes' | 'layout' | 'regen';
   /** Part groups this beat highlights on the car. */
   readonly selects?: readonly string[];
+  /**
+   * Parts this beat labels on the model. The original also rendered these
+   * as a legend under the card, which shipped hidden; only the floating
+   * labels survive.
+   */
+  readonly labels?: readonly string[];
   /** The last beat, which hands over to the chase game. */
   readonly finale?: true;
 }
@@ -50,6 +56,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'front',
+    labels: ['headlamps', 'bonnet', 'bumperF'],
     length: 1.2,
     selects: ['bonnet'],
     title: 'The face does the hard work.',
@@ -62,6 +69,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'side',
+    labels: ['pillarA', 'pillarB', 'pillarC', 'mirror', 'door'],
     length: 1.2,
     title: 'Pillars hold the roof up.',
     glance:
@@ -73,6 +81,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'wheel',
+    labels: ['tyre', 'rim', 'disc', 'caliper'],
     length: 1.2,
     selects: ['wheels'],
     title: 'Four patches of rubber, each the size of a hand.',
@@ -85,6 +94,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'rear',
+    labels: ['taillamps', 'boot', 'bumperR'],
     length: 1.2,
     selects: ['boot'],
     title: 'The back is about being seen and loading up.',
@@ -97,6 +107,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'dash',
+    labels: ['dashboard', 'cluster'],
     length: 1.3,
     title: 'Inside, everything faces the driver.',
     glance:
@@ -108,6 +119,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'controls',
+    labels: ['steering', 'pedals', 'selector'],
     length: 1.2,
     title: 'Three ways to talk to the car.',
     glance:
@@ -119,6 +131,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'seats',
+    labels: ['seatF', 'seatR'],
     length: 1.2,
     title: 'Seats are safety equipment.',
     glance:
@@ -130,6 +143,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'xray',
+    labels: ['engine', 'gearbox', 'radiator', 'tank', 'suspension', 'exhaust', 'rack'],
     length: 1.3,
     title: 'Under the skin, the organs.',
     glance:
@@ -153,6 +167,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'drive',
+    labels: ['gearbox', 'diff', 'shafts'],
     length: 1.5,
     control: 'layout',
     title: 'Follow the power.',
@@ -165,6 +180,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'ev',
+    labels: ['battery', 'motor', 'inverter'],
     length: 1.5,
     control: 'regen',
     title: 'Same body, different heart.',
@@ -177,6 +193,7 @@ export const beats: readonly Beat[] = [
 
   {
     id: 'explode',
+    labels: ['bonnet', 'glass', 'roof', 'doors', 'boot', 'wheels', 'engine'],
     length: 2.1,
     title: 'Every part, laid out.',
     glance:
