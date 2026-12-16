@@ -14,7 +14,7 @@ import { Picker } from './input/picking';
 import { Organs } from './car/organs/organs';
 import type { DriveLayout } from './car/organs/drivetrain';
 import { beats, beatWords } from './content/beats';
-import { clamp } from './lib/math';
+import { clamp, damp } from './lib/math';
 import { prefersReducedMotion } from './lib/preferences';
 import { cameraPath, clampElevation } from './scene/camera-path';
 import { aimAtEngine, createFramings, HERO_X } from './scene/framings';
@@ -27,6 +27,7 @@ import { renderFrame, startRenderLoop } from './scene/render-loop';
 import { createRenderer } from './scene/renderer';
 import { Stage } from './scene/stage';
 import { Wordmark } from './scene/wordmark';
+import { ChaseSession } from './game/session';
 import { createSmoothScroll, SCROLL_DURATION, scrollToOffset } from './scroll/smooth-scroll';
 import { buildStory, sectionTop, Timeline } from './scroll/timeline';
 import { BootOverlay } from './ui/boot';
@@ -47,6 +48,11 @@ import { Ticks } from './ui/ticks';
  * the diagrams are drawn to, and is carried over from the original.
  */
 const NOMINAL_WIDTH = 2.28;
+
+/** Scratch vectors for the chase camera, so no frame allocates. */
+const CHASE_EYE = new Vector3();
+const CHASE_AIM = new Vector3();
+const CHASE_TO = new Vector3();
 
 /** Underbody height above the road, which the organs are laid out against. */
 const GROUND_CLEARANCE = 0.12;
@@ -94,6 +100,11 @@ async function main(): Promise<void> {
   );
 
   select<HTMLButtonElement>('#startTour').onclick = () => jumpTo(1, SCROLL_DURATION.tour);
+
+  // On the finale card, below the chase: the way back to the top.
+  document
+    .querySelector<HTMLButtonElement>('#again')
+    ?.addEventListener('click', () => scrollToOffset(lenis, 0, SCROLL_DURATION.restart));
 
   addEventListener('resize', () => {
     stage.resize();
@@ -148,6 +159,27 @@ async function main(): Promise<void> {
 
   /** True once the lights have finished coming up. */
   let litSettled = false;
+
+  /** Last frame's finale fraction, for anything outside the loop. */
+  let lastFinale = 0;
+  /** Where the chase camera is tracking across the road. */
+  let chaseZ = 0;
+
+  // The chase. Its world is in the same scene as the car, hidden until the
+  // finale brings it up out of the floor.
+  const chase = new ChaseSession(stage.scene, canvas, audio, {
+    onStart: () => {
+      lenis.stop();
+      drag.suspended = true;
+      drag.reset();
+      caption.hide();
+    },
+    onStop: () => {
+      lenis.start();
+      drag.suspended = false;
+    },
+    finale: () => lastFinale,
+  });
 
   const carState = new CarStateTracker();
   const held: HeldModes = { xray: false, explode: false };
@@ -266,7 +298,6 @@ async function main(): Promise<void> {
     // How fast the page is being scrolled, read as road speed, and
     // everything that follows from it.
     road.update(dt, car.dimensions?.wheelRadius ?? 0.38, modes.explode);
-    stage.carGroup.rotation.z += clamp(road.acceleration * 1.2e-4, -0.02, 0.02);
 
     // Only once the model is in: until then the car is held at the origin
     // rather than at its hero offset, and feeding that difference to the
@@ -286,7 +317,7 @@ async function main(): Promise<void> {
 
     stage.ground.uniforms.uOff.value = road.distance;
     stage.ground.uniforms.uGrid.value =
-      (0.06 + 0.1 * clamp(road.speed / 120)) * (1 - modes.xray * 0.6);
+      (0.06 + 0.1 * clamp(road.speed / 120)) * (1 - modes.xray * 0.6) * (1 - state.finale);
 
     // The boot's own lamp level and the car's own are whichever is brighter.
     const lampLevel = Math.max(headlamps.level, lights.lamps);
@@ -318,6 +349,43 @@ async function main(): Promise<void> {
       if (beats[state.nearest].id === 'engine') engineReadout.update(crankAngle, strokes);
     }
 
+    // The chase. Updated before the camera, which has to read where the
+    // car has slid and spun to.
+    lastFinale = state.finale;
+    chase.update(dt, state.finale, elapsed, false);
+    chase.perspectiveMix = damp(chase.perspectiveMix, chase.perspective ? 1 : 0, 3.2, dt);
+
+    // The player's car is the real car: it slides across the road, yaws,
+    // rolls, pitches and hops, all on the group the tour already uses.
+    const game = state.finale;
+    stage.carGroup.rotation.order = 'YXZ';
+    if (game > 0.01) {
+      stage.carGroup.position.z = chase.chase.pz * game;
+      stage.carGroup.rotation.y =
+        -(chase.chase.psi + chase.chase.crashYaw) * game;
+      stage.carGroup.rotation.x = chase.chase.roll * game;
+      stage.carGroup.position.y += chase.chase.hop * game;
+      // On the road the wheels are driven by road speed, not by scroll.
+      road.roll += ((chase.chase.speed * dt) / (car.dimensions?.wheelRadius ?? 0.38)) * game;
+    } else {
+      stage.carGroup.position.z = 0;
+      stage.carGroup.rotation.x = 0;
+      stage.carGroup.rotation.y = 0;
+    }
+    // Leaning into the scroll on the page, and into the throttle on the
+    // road. One or the other, never both.
+    stage.carGroup.rotation.z +=
+      clamp(road.acceleration * 1.2e-4, -0.02, 0.02) * (1 - game) + chase.chase.pitch * game;
+    stage.ground.contact.position.z = stage.carGroup.position.z;
+
+    // The sun travels with the car, so its shadow is not left behind at
+    // the origin once the road has carried it sideways.
+    stage.lighting.key.position.set(4, 8, 5 + stage.carGroup.position.z);
+    stage.lighting.key.target.position.set(0, 0, stage.carGroup.position.z);
+
+    // Impacts become sound, a white blink and dents in the bodywork.
+    chase.react((local) => stage.carGroup.localToWorld(local.clone()));
+
     // How fast the reader is turning the hero away, and the crank over.
     const heroRate = Math.abs(intoTour - previous.intoTour) / Math.max(dt, 0.001);
     const crankRate = Math.abs(crankAngle - previous.crank) / Math.max(dt, 0.001);
@@ -340,6 +408,34 @@ async function main(): Promise<void> {
       stage.camera.position.y += Math.sin(elapsed * 47) * 0.004 * (road.speed / 260);
     }
 
+    // The chase's own camera. The default is straight down -- the clearest
+    // way to read four lanes of traffic -- and the 3D view drops to a low
+    // chase position behind and to the side. Eased between, and only to the
+    // extent the finale has arrived.
+    if (game > 0.01 && chase.perspectiveMix > 0.001) {
+      const into = chase.perspectiveMix * game * game;
+      const mix = into * into * (3 - 2 * into);
+      // Follows where the car has slid to, lagging and leading the yaw so
+      // the camera looks into the corner rather than at the car's flank.
+      chaseZ = damp(
+        chaseZ,
+        stage.carGroup.position.z - (chase.chase.psi + chase.chase.crashYaw * 0.15) * 3,
+        3.2,
+        dt,
+      );
+      stage.camera.position.lerp(CHASE_EYE.set(-11.5, 8.6, chaseZ * 0.8), mix);
+      stage.camera.up.set(0, 1, 0);
+      stage.camera.lookAt(CHASE_AIM.copy(stage.aimPoint).lerp(CHASE_TO.set(9, 0.4, chaseZ * 0.6), mix));
+    }
+
+    // Impacts shake the whole frame.
+    if (game > 0.01 && chase.chase.shake > 0.002 && !still) {
+      const amount = chase.chase.shake * chase.chase.shake * 0.32 * game;
+      stage.camera.position.x += (Math.random() - 0.5) * amount;
+      stage.camera.position.y += (Math.random() - 0.5) * amount;
+      stage.camera.position.z += (Math.random() - 0.5) * amount;
+    }
+
     // Until the garage sequence has run, the camera is held low and square
     // in front of the car -- the view from the doorway -- and then walks out
     // to the hero's framing over two and a half seconds.
@@ -351,8 +447,13 @@ async function main(): Promise<void> {
     }
 
     // Speed widens the lens, which is most of why fast scrolling feels fast.
-    stage.camera.fov = Math.min(72, stage.baseFov + Math.min(9, road.speed * 0.045));
-    stage.applyViewOffset(state.heroness);
+    stage.camera.fov = Math.min(
+      72,
+      stage.baseFov +
+        Math.min(9, road.speed * 0.045) +
+        chase.perspectiveMix * game * (16 + chase.chase.speed * 0.12),
+    );
+    stage.applyViewOffset(state.heroness, game);
 
     // The wordmark comes up with the lights, and halves in x-ray so it does
     // not read through the glass body.
@@ -419,7 +520,7 @@ async function main(): Promise<void> {
       // The engine is running once the boot has started it, or once the
       // lamps are on, and stops on the finale.
       engineOn: lampsOn || lights.engineRunning,
-      rpm: engineRpm(state, modes, road.speed, lights.rpm, heroRate, crankRate),
+      rpm: engineRpm(state, modes, road.speed, lights.rpm, heroRate, crankRate, chase),
       // The petrol engine gives way to the motor, and both duck as the car
       // comes apart.
       engineVol: (1 - modes.ev) * (1 - modes.explode * 0.6),
@@ -437,7 +538,8 @@ async function main(): Promise<void> {
       game: state.finale,
       shadowKey:
         `${car.ready ? 1 : 0}|${stage.carGroup.position.x.toFixed(3)}|${state.position.toFixed(2)}` +
-        `|${modes.explode.toFixed(3)}|${modes.xray.toFixed(2)}|${modes.cabin.toFixed(2)}`,
+        `|${modes.explode.toFixed(3)}|${modes.xray.toFixed(2)}|${modes.cabin.toFixed(2)}` +
+        `|${chase.playing ? elapsed.toFixed(2) : stage.carGroup.position.z.toFixed(2)}`,
     });
   };
 
@@ -512,6 +614,8 @@ async function main(): Promise<void> {
   // stays square to the floor while the body is taken apart.
   dimensionLines = new DimensionLines(dimensions);
   dimensionLines.attachTo(stage.carGroup);
+
+  chase.attachCar(car);
   sizeContactShadow(stage.ground, dimensions.length, NOMINAL_WIDTH);
 
   renderFacts(select<HTMLElement>('#facts'), dimensions);
@@ -532,20 +636,31 @@ async function main(): Promise<void> {
  * floor, so the engine is never quieter than the car is fast.
  */
 function engineRpm(
-  state: { position: number; nearest: number },
+  state: { position: number; nearest: number; finale: number },
   modes: { flow: number },
   roadSpeed: number,
   bootRpm: number,
   heroRate: number,
   crankRate: number,
+  chase: ChaseSession,
 ): number {
+  // In the chase the engine is being driven, so it answers to the throttle
+  // and nothing else.
+  if (state.finale > 0.5 && chase.playing) return chase.chase.rpm;
+
   let rpm = 900;
 
   if (state.position < 1) rpm = 950 + Math.min(5200, heroRate * 2600);
   else if (beats[state.nearest].id === 'engine') rpm = 950 + Math.min(5200, crankRate * 6);
   else if (modes.flow > 0.3) rpm = 1500;
 
-  return Math.max(rpm, 900 + roadSpeed * 24, bootRpm);
+  return Math.max(
+    rpm,
+    900 + roadSpeed * 24,
+    bootRpm,
+    // On the finale beat the car is idling on the road, not parked.
+    state.finale > 0.5 ? 1200 + chase.chase.speed * 75 : 0,
+  );
 }
 
 /**

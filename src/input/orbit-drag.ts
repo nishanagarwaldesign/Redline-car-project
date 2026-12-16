@@ -17,6 +17,12 @@ const CLICK_SLOP = 6;
  * to the next beat, which clears it.
  */
 export class OrbitDrag {
+  /**
+   * While the chase is being played the canvas belongs to it: dragging must
+   * not turn the car, and a tap must not pick a part.
+   */
+  suspended = false;
+
   /** Offsets added to the beat's orbit. */
   azimuth = 0;
   elevation = 0;
@@ -47,12 +53,12 @@ export class OrbitDrag {
     // Touch taps and keyboard activation arrive as clicks rather than as a
     // pointer sequence, so they are picked up separately.
     canvas.addEventListener('click', (event) => {
-      if (event.detail === 0) this.onClick(event);
+      if (!this.suspended && event.detail === 0) this.onClick(event);
     });
   }
 
   private onDown(event: PointerEvent): void {
-    if (event.pointerType === 'touch') return;
+    if (this.suspended || event.pointerType === 'touch') return;
     this.drag = { x: event.clientX, y: event.clientY, moved: 0 };
     this.canvas.setPointerCapture(event.pointerId);
     this.canvas.classList.add('grab');
@@ -74,7 +80,7 @@ export class OrbitDrag {
   }
 
   private onUp(event: PointerEvent): void {
-    if (this.drag && this.drag.moved < CLICK_SLOP) this.onClick(event);
+    if (!this.suspended && this.drag && this.drag.moved < CLICK_SLOP) this.onClick(event);
     this.drag = null;
     this.canvas.classList.remove('grab');
   }

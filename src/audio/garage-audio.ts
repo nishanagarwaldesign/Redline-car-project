@@ -534,6 +534,65 @@ export class GarageAudio {
     }
   }
 
+  // ------------------------------------------------------- the chase's cues
+
+  /** The two-tone siren, repeated while a police car is closing. */
+  siren(): void {
+    if (!this.ready()) return;
+    const now = this.ctx!.currentTime;
+    this.tone(now, 740, 0.2, 0.05, 'square', 740);
+    this.tone(now + 0.22, 560, 0.2, 0.05, 'square', 560);
+  }
+
+  /**
+   * A knock. `power` is 0-1: a light brush against a kerb at one end, a
+   * full side swipe at the other.
+   */
+  thud(power = 0.5): void {
+    if (!this.ready()) return;
+    const now = this.ctx!.currentTime;
+    this.tone(now, 90, 0.25, 0.25 + power * 0.3, 'sine', 40);
+    this.noise(now, 0.18, 'lowpass', 700, 0.7, 0.25 + power * 0.4, 200);
+    // The panel's own ring, which is what makes it sound like a car rather
+    // than a drum.
+    this.noise(now + 0.01, 0.22 + power * 0.2, 'bandpass', 2600, 2.5, 0.12 + power * 0.2, 1400);
+  }
+
+  /** The end of a run. */
+  crash(): void {
+    if (!this.ready()) return;
+    const now = this.ctx!.currentTime;
+    this.noise(now, 0.5, 'lowpass', 900, 0.7, 0.9, 120);
+    this.tone(now, 110, 0.5, 0.5, 'sine', 35);
+    this.noise(now + 0.03, 0.25, 'highpass', 3000, 0.8, 0.3);
+  }
+
+  /** Metal along a kerb. Randomised, so a long scrape never loops. */
+  scrape(): void {
+    if (!this.ready()) return;
+    this.noise(this.ctx!.currentTime, 0.14, 'bandpass', 2200 + Math.random() * 1400, 6, 0.09, 1600);
+  }
+
+  /** Tyres letting go. A very narrow band, which is the squeal. */
+  squeal(): void {
+    if (!this.ready()) return;
+    this.noise(this.ctx!.currentTime, 0.16, 'bandpass', 2900 + Math.random() * 500, 14, 0.05);
+  }
+
+  /** The rush of air as something goes past within inches. */
+  near(): void {
+    if (!this.ready()) return;
+    const now = this.ctx!.currentTime;
+    this.noise(now, 0.45, 'bandpass', 1800, 1.6, 0.22, 380);
+    this.tone(now, 1320, 0.12, 0.03, 'sine', 1760);
+  }
+
+  /** A gearchange. Barely there, under the engine. */
+  shift(): void {
+    if (!this.ready()) return;
+    this.noise(this.ctx!.currentTime, 0.05, 'bandpass', 900, 3, 0.05);
+  }
+
   // ---------------------------------------------------------------- frame
 
   /** Called once per frame with the car's state. */

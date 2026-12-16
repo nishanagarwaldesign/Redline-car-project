@@ -113,6 +113,54 @@ import '../styles/global.css';
 
     <div id="cards"></div>
 
+    <!--
+      The chase. Hidden until it is played, and shown over everything else;
+      the scene behind it is the same canvas, switched to the road.
+    -->
+    <div id="game" hidden>
+      <div class="g-top rv">
+        <div><span>Distance</span><b><i id="gScore">0</i> m</b></div>
+        <div><span>Best</span><b><i id="gBest">0</i> m</b></div>
+        <div><span>Speed</span><b><i id="gSpeed">0</i> <small id="gUnit">km/h</small></b></div>
+        <div id="gDmgW">
+          <span>Damage <em id="gDmgV">0%</em></span>
+          <i class="bar"><i id="gDmg"></i></i>
+        </div>
+      </div>
+
+      <div class="g-help rv">
+        <div class="seg" role="group" aria-label="Camera">
+          <button type="button" data-view="top">Top view</button>
+          <button type="button" data-view="3d">3D view</button>
+        </div>
+        <ul>
+          <li><span class="keys"><kbd>&#8592;</kbd><kbd>&#8594;</kbd></span>Steer</li>
+          <li><span class="keys"><kbd>&#8593;</kbd><kbd>&#8595;</kbd></span>Boost, brake</li>
+          <li><span class="keys"><i class="sw red"></i></span>Red lane: police behind, move out</li>
+          <li>
+            <span class="keys"><kbd>V</kbd></span>Camera
+            <span class="keys sp"><kbd>Esc</kbd></span>Exit
+          </li>
+        </ul>
+        <button type="button" class="g-x" id="gQuit">Exit game</button>
+      </div>
+
+      <div id="gCount" hidden></div>
+      <div id="gToast" hidden></div>
+      <div id="gFlash"></div>
+      <div id="gWarn" hidden></div>
+
+      <div class="gplate rv" id="gOver" hidden>
+        <b id="gTitle">Busted.</b>
+        <p id="gWhy"></p>
+        <p id="gLine"></p>
+        <div class="row">
+          <button type="button" class="cta" id="gAgain">Play again</button>
+          <button type="button" class="cta ghost" id="gExit">Exit</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Nothing but scroll height. Every visible layer is fixed on top. -->
     <main id="story"></main>
 

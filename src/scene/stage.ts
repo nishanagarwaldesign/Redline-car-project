@@ -101,8 +101,10 @@ export class Stage {
    * the headline and the facts strip both need the space; the tour needs
    * less, because the copy column is narrower than the headline.
    */
-  applyViewOffset(heroness: number): void {
-    const shiftX = this.isWide ? this.width * (0.11 + 0.03 * heroness) : 0;
+  applyViewOffset(heroness: number, game = 0): void {
+    // In the chase the car belongs in the middle of the screen: there is
+    // no copy column to make room for.
+    const shiftX = this.isWide ? this.width * (0.11 + 0.03 * heroness) * (1 - game) : 0;
     const shiftY = this.isNarrow
       ? this.height * 0.2 * (1 - heroness) - this.height * 0.09 * heroness
       : -this.height * 0.03 - this.height * 0.05 * heroness;
