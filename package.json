@@ -9,10 +9,11 @@
     "dev": "astro dev",
     "build": "node scripts/compress-model.mjs && astro build && node scripts/write-headers.mjs",
     "serve": "wrangler dev",
-    "deploy": "NOINDEX=0 npm run build && wrangler deploy",
-    "deploy:preview": "npm run build && wrangler deploy --env preview",
+    "deploy": "NOINDEX=0 npm run build && wrangler deploy && node scripts/check-robots.mjs https://redline.nishanagarwal-design.workers.dev expect-indexable",
+    "deploy:preview": "npm run build && wrangler deploy --env preview && node scripts/check-robots.mjs https://redline-preview.nishanagarwal-design.workers.dev expect-noindex",
     "model": "node scripts/compress-model.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
+    "check:robots": "node scripts/check-robots.mjs https://redline.nishanagarwal-design.workers.dev expect-indexable && node scripts/check-robots.mjs https://redline-preview.nishanagarwal-design.workers.dev expect-noindex"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250109.0",

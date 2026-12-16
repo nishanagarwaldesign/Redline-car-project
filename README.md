@@ -24,6 +24,36 @@ what it does, interaction by interaction.
 Both use their `workers.dev` address. No custom domain or DNS record is
 involved.
 
+### Keeping preview out of search
+
+`npm run build` writes `dist/_headers`, which makes the Cloudflare asset
+server send `X-Robots-Tag: noindex, nofollow` with every file. `NOINDEX=0`
+removes it, and `npm run deploy` sets that for production.
+
+That way round is deliberate. A build that forgets the flag leaves a noindex
+on production, which anyone can see and one deploy undoes. The other way
+round quietly lets the staging copy into the search index, which is neither
+visible nor easily undone.
+
+The Worker in `worker/` sets the same header when `NOINDEX=1`, but it is the
+second layer, not the first: Cloudflare caches the asset response at the edge
+and can answer from it without running the Worker, so on its own the header
+went missing on a share of requests. What the Worker still covers alone is
+the 404, which is generated rather than served from a file.
+
+Every deploy ends with `scripts/check-robots.mjs`, which asks the live URL
+several times and fails the deploy if the answer is wrong.
+
+### Deploying from GitHub
+
+Workers Builds is connected to `redline-preview`: a push rebuilds and
+redeploys it within about a minute. Its build command must leave `NOINDEX`
+unset, so the noindex rule is written.
+
+If `redline` is ever connected the same way, its build command **must** be
+`NOINDEX=0 npm run build`, or production will ship with a noindex. Running
+`npm run check:robots` afterwards will say so either way.
+
 ## Commands
 
 ```bash
@@ -33,6 +63,7 @@ npm run build            # static build into dist/
 npm run serve            # run the Worker locally against dist/
 npm run deploy           # build and deploy to the redline Worker
 npm run deploy:preview   # build and deploy to redline-preview
+npm run check:robots     # assert both live URLs have the right robots rule
 ```
 
 ## The model
