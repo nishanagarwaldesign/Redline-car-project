@@ -9,8 +9,8 @@
     "dev": "astro dev",
     "build": "node scripts/compress-model.mjs && astro build && node scripts/write-headers.mjs",
     "serve": "wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
-    "deploy:preview": "NOINDEX=1 npm run build && wrangler deploy --env preview",
+    "deploy": "NOINDEX=0 npm run build && wrangler deploy",
+    "deploy:preview": "npm run build && wrangler deploy --env preview",
     "model": "node scripts/compress-model.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json"
   },
