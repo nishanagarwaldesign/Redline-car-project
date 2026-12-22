@@ -47,18 +47,19 @@ several times and fails the deploy if the answer is wrong.
 ### Deploying from GitHub
 
 Workers Builds settings live under **Workers & Pages** -> the Worker ->
-**Settings** -> **Build**. Set the deploy command to one of the `ci:` scripts
-rather than to `npx wrangler deploy`: they run the robots check afterwards, so
-a wrong setting fails the build instead of shipping quietly.
+**Settings** -> **Build**.
 
-| Worker | Git branch | Build command | Deploy command | Build variable |
-| --- | --- | --- | --- | --- |
-| `redline-preview` | `preview` | `npm run build` | `npm run ci:deploy:preview` | none |
-| `redline` | `main` | `npm run build` | `npm run ci:deploy` | `NOINDEX` = `0` |
+| Worker | Git branch | Build command | Deploy command |
+| --- | --- | --- | --- |
+| `redline-preview` | `preview` | `npm run build` | `npm run ci:deploy:preview` |
+| `redline` | `main` | `npm run build` | `npm run ci:deploy` |
 
-`NOINDEX` goes in **Build variables and secrets**, which the build command can
-read. Without it, production would ship with the noindex rule, which is the
-intended direction of failure -- see above.
+No build variables. The deploy command carries the whole decision: `ci:deploy`
+removes the noindex rule just before uploading, `ci:deploy:preview` leaves it
+in place, and both check the live result afterwards and fail if it is wrong.
+
+Use those scripts rather than `npx wrangler deploy`. A bare wrangler command
+skips the check, which is how the first misconfiguration here went unnoticed.
 
 Leave **Enable Preview Builds** off under **Branch control**: it runs
 `npx wrangler preview` on every other branch, which is not wanted here.
